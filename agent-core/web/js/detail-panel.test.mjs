@@ -20,7 +20,7 @@ for (const file of ['activity', 'text', 'video', 'image', 'audio', 'lidar', 'con
   // so give them classes that construct to nothing.
   const THREE = new Proxy({}, { get: () => class {} });
   Object.assign(real, runInNewContext(`${body}\n({ ${names.join(', ')} })`,
-    { console, THREE, OrbitControls: class {} }));
+    { console, THREE, ArrayBuffer, OrbitControls: class {} }));
 }
 
 function harness() {
@@ -155,4 +155,24 @@ test('unrecognized sensor formats still use the activity renderer', () => {
   h.sockets[0].onmessage({ data: '{"state":"healthy"}' });
   assert.equal(new TextDecoder().decode(h.mounted[0].received[0].buffer), '{"state":"healthy"}');
   assert.equal(h.timers.size, 0);
+});
+
+test('an empty mapping frame clears old points and hides the robot until the next map', () => {
+  const counts = [];
+  const renderer = {
+    ...real.MappingRenderer,
+    _points: { geometry: { attributes: { position: {}, color: {} }, setDrawRange: (_, n) => counts.push(n) } },
+    _positions: new Float32Array(3), _colors: new Float32Array(3),
+    _floor: {}, _trajectory: {},
+    _robotMesh: { position: { set() {} }, rotation: { set() {} } }, _robotPos: { set() {} },
+  };
+  for (const [flags, count] of [[7, 1], [15, 0], [7, 1]]) {
+    const buffer = new ArrayBuffer(17 + count * 12);
+    const view = new DataView(buffer);
+    view.setUint8(12, flags);
+    view.setUint32(13, count, true);
+    renderer.onData(buffer);
+    assert.equal(renderer._robotMesh.visible, count > 0);
+  }
+  assert.deepEqual(counts, [1, 0, 1]);
 });
